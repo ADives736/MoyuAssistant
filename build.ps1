@@ -2,7 +2,6 @@ param(
   [switch]$Test,
   [switch]$RefreshIcons,
   [switch]$Pack,
-  [ValidateSet('all','pinball','spider','landlord','mines','tide','link','xiangqi','sudoku')]
   [string]$App,
   [string]$OutputDirectory
 )
@@ -15,16 +14,21 @@ $project=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath
 New-Item -ItemType Directory -Force -Path build | Out-Null
 New-Item -ItemType Directory -Force -Path $project | Out-Null
 
-$pluginSources=[ordered]@{
-  pinball=@('Pinball.cs','PinballWindow.cs','PinArt.cs','PinHud.cs')
-  spider=@('Spider.cs','SpiderWindow.cs','SpiderArt.cs','SpiderDeal.cs','SpiderTable.cs','SpiderPuzzles.cs')
-  landlord=@('Landlord.cs','LandlordWild.cs','LandlordWindow.cs','LandlordDeal.cs','LandlordEffects.cs','LandlordRollout.cs','LandlordStrategy.cs','LandlordTable.cs')
-  mines=@('MineField.cs','MinesArt.cs','MinesWindow.cs')
-  tide=@('TideWindow.cs','TideArt.cs','TideGame.cs')
-  link=@('LinkWindow.cs','LinkArt.cs','LinkFruit.cs','LinkBoard.cs')
-  xiangqi=@('XiangqiWindow.cs','XiangqiAI.cs','JieqiAI.cs','XiangqiArt.cs','XiangqiMatch.cs','XiangqiRules.cs')
-  sudoku=@('SudokuWindow.cs','SudokuArt.cs','SudokuGame.cs','SudokuPuzzle.cs')
+$pluginIds=@(Get-ChildItem -LiteralPath plugins -Directory | Where-Object Name -ne 'shared' |
+  Sort-Object Name | Select-Object -ExpandProperty Name)
+if(!$pluginIds.Count){throw 'No bundled plugins found'}
+if($App -and $App -ne 'all'){
+  if($App -notin $pluginIds){throw "Unknown plugin: $App. Available: $($pluginIds -join ', ')"}
+  $pluginIds=@($App.ToLowerInvariant())
 }
+foreach($id in $pluginIds){
+  $manifest=Get-Content -LiteralPath "plugins\$id\manifest.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+  if($id -cnotmatch '^[a-z][a-z0-9.-]{0,47}$' -or $manifest.id -cne $id -or
+     !(Test-Path -LiteralPath "plugins\$id\MoyuPlugin.cs" -PathType Leaf)){
+    throw "Check plugin directory, manifest id and MoyuPlugin.cs: $id"
+  }
+}
+$spiderResource='/resource:plugins\spider\SpiderPuzzles.dat,spider.dat'
 $sdkPath=Join-Path $project 'Moyu.Sdk.dll'
 if(!$App -or !(Test-Path -LiteralPath $sdkPath -PathType Leaf)){
   & $compiler /nologo /target:library /optimize+ /codepage:65001 "/out:$sdkPath" 'sdk\*.cs'
@@ -45,10 +49,9 @@ function Build-Plugins([string[]]$Ids) {
       $binary=Join-Path $staging "$id.dll"
       $icon=Join-Path $PSScriptRoot "plugins\$id\icon.png"
       $compileArgs=@('/nologo','/target:library','/optimize+','/codepage:65001',
-        "/out:$binary","/r:$sdkPath","plugins\$id\MoyuPlugin.cs")
-      $compileArgs+=@($pluginSources[$id] | ForEach-Object {"src\$_"})
+        "/out:$binary","/r:$sdkPath","plugins\$id\*.cs")
       if($id -in @('spider','landlord')){$compileArgs+='plugins\shared\CardArt.cs'}
-      if($id -eq 'spider'){$compileArgs+='/resource:src\SpiderPuzzles.dat,spider.dat'}
+      if($id -eq 'spider'){$compileArgs+=$spiderResource}
       & $compiler @compileArgs
       if($LASTEXITCODE){throw "Plugin build failed: $id"}
       if($RefreshIcons){
@@ -81,7 +84,6 @@ function Build-Plugins([string[]]$Ids) {
   }
 }
 
-$pluginIds=if($App -and $App -ne 'all'){@($App.ToLowerInvariant())}else{@($pluginSources.Keys)}
 Build-Plugins $pluginIds
 if($App){
   $pluginIds | ForEach-Object { Get-Item -LiteralPath (Join-Path $project "Apps\$_\app.dll") }
@@ -101,28 +103,22 @@ if($LASTEXITCODE){throw 'Icon build failed'}
 if($LASTEXITCODE){throw 'Icon generation failed'}
 $name=([string][char]0x6478)+[char]0x9c7c+[char]0x52a9+[char]0x624b
 $argsList=@('/nologo','/unsafe','/target:winexe','/platform:x64','/optimize+','/codepage:65001',"/out:$project\$name.exe",'/win32icon:build\fish.ico','/resource:src\demo.html,demo.html',"/r:$project\Microsoft.Web.WebView2.Core.dll","/r:$project\Microsoft.Web.WebView2.WinForms.dll","/r:$sdkPath",'/r:System.Security.dll','/r:System.IO.Compression.dll','/r:System.IO.Compression.FileSystem.dll','/r:System.Web.Extensions.dll')
+$argsList+='src\*.cs'
 if($Test){
-  $argsList+=@('src\*.cs','plugins\shared\CardArt.cs','/resource:src\SpiderPuzzles.dat,spider.dat')
-}else{
-  $gameSources=@($pluginSources.Values | ForEach-Object {$_})
-  $argsList+=@(Get-ChildItem -LiteralPath src -Filter '*.cs' -File |
-    Where-Object {$_.Name -notin $gameSources} | ForEach-Object {$_.FullName})
-}
-if($Test){
+  # Partial-class test probes need the window sources, without duplicate plugin entry points.
+  $argsList+=@('plugins\shared\CardArt.cs',$spiderResource,'/define:TEST','/r:System.Management.dll','tests\Smoke.cs')
+  foreach($id in $pluginIds){
+    $argsList+=@(Get-ChildItem -LiteralPath "plugins\$id" -Filter '*.cs' -File |
+      Where-Object Name -ne 'MoyuPlugin.cs' | Select-Object -ExpandProperty FullName)
+  }
+  $argsList+=@(Get-ChildItem -LiteralPath tests -Filter '*Tests.cs' -File |
+    Where-Object Name -ne 'SpiderPuzzlesTests.cs' | Select-Object -ExpandProperty FullName)
   $spiderTest=Join-Path $project 'CheckSpider.exe'
-  & $compiler /nologo /optimize+ /codepage:65001 "/out:$spiderTest" /resource:src\SpiderPuzzles.dat,spider.dat src\Spider.cs src\SpiderPuzzles.cs tests\SpiderPuzzlesTests.cs
+  & $compiler /nologo /optimize+ /codepage:65001 "/out:$spiderTest" $spiderResource plugins\spider\Spider.cs plugins\spider\SpiderPuzzles.cs tests\SpiderPuzzlesTests.cs
   if($LASTEXITCODE){throw 'Spider puzzle test build failed'}
   & $spiderTest
   if($LASTEXITCODE){throw 'Spider puzzle replay failed'}
 }
-if($Test){$argsList+='tests\Smoke.cs';$argsList+='tests\MemoTests.cs';$argsList+='tests\SpiderTests.cs';$argsList+='tests\LandlordTests.cs';$argsList+='tests\MinesTests.cs';$argsList+='tests\MotionTests.cs';$argsList+='tests\TideTests.cs';$argsList+='/define:TEST';$argsList+='/r:System.Management.dll'}
-if($Test){$argsList+='tests\LinkBoardTests.cs';$argsList+='tests\LinkTests.cs'}
-if($Test){$argsList+='tests\XiangqiRulesTests.cs';$argsList+='tests\XiangqiTests.cs'}
-if($Test){$argsList+='tests\JieqiRulesTests.cs';$argsList+='tests\JieqiTests.cs'}
-if($Test){$argsList+='tests\SudokuPuzzleTests.cs';$argsList+='tests\SudokuTests.cs'}
-if($Test){$argsList+='tests\WoodFishTests.cs'}
-if($Test){$argsList+='tests\LandlordWildTests.cs'}
-if($Test){$argsList+='tests\IconDragTests.cs';$argsList+='tests\PluginTests.cs'}
 & $compiler @argsList
 if($LASTEXITCODE){throw 'Build failed'}
 Get-Item "$project\$name.exe"

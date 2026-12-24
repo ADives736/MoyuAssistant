@@ -12,7 +12,7 @@ sealed partial class WorkClock {
     string error;
     int Px(int i){return (int)Math.Round(i*scale);}
     void Field(Control c,int x,int y,int w,int h,int fontSize=15){
-        c.Font=new Font("Microsoft YaHei UI",Px(fontSize),FontStyle.Regular,GraphicsUnit.Pixel);
+        c.Font=HostFonts.Face(Px(fontSize),false,GraphicsUnit.Pixel);
         c.ForeColor=Dark;c.Bounds=new Rectangle(Px(x),Px(y),Px(w),Px(h));
         c.Visible=false;Controls.Add(c);
     }

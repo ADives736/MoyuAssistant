@@ -1,8 +1,12 @@
 using System;
+using System.CodeDom.Compiler;
+using System.ComponentModel;
 using System.Drawing;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Windows.Forms;
+using Microsoft.CSharp;
 
 partial class Launcher {
     static void PluginShot(Form form,string name){
@@ -41,6 +45,49 @@ partial class Launcher {
             using(var writer=new StreamWriter(zip.CreateEntry(name).Open()))writer.Write(content);
         }
     }
+    static string CompileMetadataAssembly(string directory,string fileName,string source,params string[] references){
+        Directory.CreateDirectory(directory);
+        var output=Path.Combine(directory,fileName);
+        using(var compiler=new CSharpCodeProvider())
+        using(var files=new TempFileCollection(directory)){
+            var options=new CompilerParameters{
+                OutputAssembly=output,TempFiles=files
+            };
+            options.ReferencedAssemblies.AddRange(new[]{typeof(IMoyuApp).Assembly.Location,
+                typeof(Form).Assembly.Location,typeof(Graphics).Assembly.Location,typeof(Component).Assembly.Location});
+            options.ReferencedAssemblies.AddRange(references);
+            var result=compiler.CompileAssemblyFromSource(options,source);
+            Require(!result.Errors.HasErrors,"compile metadata fixture: "+string.Join("\n",result.Output.Cast<string>()));
+        }
+        return output;
+    }
+    static void RequireInvalidPluginEntry(string assembly,string name){
+        try{PluginMetadata.Validate(assembly);}
+        catch(InvalidDataException){return;}
+        Require(false,name);
+    }
+    static void TestPluginMetadata(string temp){
+        const string create="public IMiniGame Create(System.Action back, bool testing, string appDirectory, string dataDirectory) { return null; }";
+        const string constructor="public MoyuPlugin() { throw new System.InvalidOperationException(); }";
+        var form=CompileMetadataAssembly(Path.Combine(temp,"form"),"app.dll",
+            "public sealed class MoyuPlugin : System.Windows.Forms.Form, IMoyuApp { "+constructor+create+" }");
+        PluginMetadata.Validate(form);
+        var game=CompileMetadataAssembly(Path.Combine(temp,"game"),"app.dll",
+            "public sealed class MoyuPlugin : GameWindow, IMoyuApp { "+constructor+create+
+            "protected override void Render(System.Drawing.Graphics graphics) {} }");
+        PluginMetadata.Validate(game);
+        var wrongType=CompileMetadataAssembly(Path.Combine(temp,"wrong-type"),"app.dll",
+            "public sealed class MoyuPlugin : System.Windows.Forms.Form {}");
+        RequireInvalidPluginEntry(wrongType,"reject entry without SDK interface");
+        var wrongConstructor=CompileMetadataAssembly(Path.Combine(temp,"wrong-constructor"),"app.dll",
+            "public sealed class MoyuPlugin : IMoyuApp { private MoyuPlugin() {} "+create+" }");
+        RequireInvalidPluginEntry(wrongConstructor,"reject entry without public parameterless constructor");
+        var privateDirectory=Path.Combine(temp,"private-dependency");
+        var dependency=CompileMetadataAssembly(privateDirectory,"PrivateDependency.dll","public class PrivateDependency {}");
+        var withPrivateDependency=CompileMetadataAssembly(privateDirectory,"app.dll",
+            "public sealed class MoyuPlugin : PrivateDependency, IMoyuApp { "+create+" }",dependency);
+        RequireInvalidPluginEntry(withPrivateDependency,"reject package-local assembly resolution");
+    }
     void TestPlugins(){
         var root=AppDomain.CurrentDomain.BaseDirectory;
         string log=Path.Combine(root,"plugins.log");
@@ -48,9 +95,19 @@ partial class Launcher {
         Require(packageErrors.Count==0&&plugins.Count==8&&games.Count==8,"all bundled manifests discovered");
         Require(plugins.TrueForAll(p=>p.Window==null),"cold startup");
         Shot(this,"plugins-home");
+        var shared=HostFonts.Face(9.5f);
+        Require(shared!=HostFonts.Face(9.5f,true)&&shared!=HostFonts.Face(9.5f,false,GraphicsUnit.Pixel),
+            "font cache distinguishes styles and units");
         using(var panel=new AppManager(this)){
             panel.Opacity=0;panel.Show(this);panel.Update();PluginShot(panel,"plugins-manager");panel.Close();
         }
+        using(var panel=new AppManager(this)){
+            Require(ReferenceEquals(shared,panel.Font)&&shared.GetHeight()>0,"font survives manager reopen");
+        }
+        ContextMenuStrip menu;
+        using(var page=new FloatingPage())menu=page.ContextMenuStrip;
+        Require(menu.IsDisposed,"floating page releases its menu");
+        File.AppendAllText(log,"PASS shared host fonts and floating menu disposal\r\n");
         foreach(var plugin in plugins){
             Require(!Array.Exists(AppDomain.CurrentDomain.GetAssemblies(),a=>a.GetName().Name==plugin.Item.Id),
                 "no game assembly loaded by icon or manager");
@@ -74,6 +131,8 @@ partial class Launcher {
         Directory.CreateDirectory(temp);
         var sample=Path.GetFullPath(Path.Combine(root,@"..\..\examples\Stopwatch\Stopwatch.moyu"));
         try{
+            TestPluginMetadata(temp);
+            File.AppendAllText(log,"PASS Form and GameWindow entry metadata, invalid entry and private dependency\r\n");
             appsRoot=Path.Combine(temp,"Apps");layoutDirectory=temp;
             ScanPlugins();
             Require(!apps.Exists(a=>a.Children!=null)&&plugins.Count==0,"no games required by host");

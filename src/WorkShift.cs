@@ -56,20 +56,19 @@ sealed class WorkShift {
     }
     public void Save(string path){
         if(Error()!=null)throw new InvalidDataException(Error());
-        var text=String.Join("|","1",Start,End,BreakStart,BreakEnd,Week,HasBreak,Masked,(int)Basis,Salary.ToString(Inv),Days.ToString(Inv));
+        var text=String.Join("|","1",Start.ToString(Inv),End.ToString(Inv),BreakStart.ToString(Inv),
+            BreakEnd.ToString(Inv),Week.ToString(Inv),HasBreak.ToString(),Masked.ToString(),
+            ((int)Basis).ToString(Inv),Salary.ToString(Inv),Days.ToString(Inv));
         byte[] data=ProtectedData.Protect(Encoding.UTF8.GetBytes(text),null,DataProtectionScope.CurrentUser);
-        Directory.CreateDirectory(Path.GetDirectoryName(path));
-        string next=path+".new";
-        File.WriteAllBytes(next,data);
-        if(File.Exists(path))File.Replace(next,path,null);else File.Move(next,path);
+        AtomicFile.WriteBytes(path,data);
     }
     public static WorkShift Read(string path){
         if(!File.Exists(path))return new WorkShift();
         string[] p=Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(path),null,DataProtectionScope.CurrentUser)).Split('|');
         if(p.Length!=11||p[0]!="1")throw new InvalidDataException();
         var shift=new WorkShift{
-            Start=int.Parse(p[1]),End=int.Parse(p[2]),BreakStart=int.Parse(p[3]),BreakEnd=int.Parse(p[4]),
-            Week=int.Parse(p[5]),HasBreak=bool.Parse(p[6]),Masked=bool.Parse(p[7]),Basis=(Pay)int.Parse(p[8]),
+            Start=int.Parse(p[1],Inv),End=int.Parse(p[2],Inv),BreakStart=int.Parse(p[3],Inv),BreakEnd=int.Parse(p[4],Inv),
+            Week=int.Parse(p[5],Inv),HasBreak=bool.Parse(p[6]),Masked=bool.Parse(p[7]),Basis=(Pay)int.Parse(p[8],Inv),
             Salary=decimal.Parse(p[9],Inv),Days=decimal.Parse(p[10],Inv)
         };
         if(shift.Error()!=null)throw new InvalidDataException();

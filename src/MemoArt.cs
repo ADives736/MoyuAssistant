@@ -30,9 +30,8 @@ partial class MemoPanel {
     }
     void Caption(Graphics g,string text,Rectangle r,int size,Color color,bool bold=false,
             TextFormatFlags align=TextFormatFlags.HorizontalCenter){
-        using(var f=Face(size,bold))
-            TextRenderer.DrawText(g,text,f,r,color,align|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix|
-                TextFormatFlags.NoPadding|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis);
+        TextRenderer.DrawText(g,text,Face(size,bold),r,color,align|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix|
+            TextFormatFlags.NoPadding|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis);
     }
     void DrawRow(object sender,DrawItemEventArgs e){
         if(e.Index<0||e.Index>=list.Items.Count)return;
@@ -86,7 +85,7 @@ partial class MemoPanel {
             Caption(g,status,Box(29,637,258,35),13,saveError==null?Muted:Color.Firebrick,false,TextFormatFlags.Left);
             if(preview){
                 Fill(g,done.Bounds,Px(8),Ui.Green);Caption(g,"完成",done.Bounds,15,Color.White);
-                using(var f=Face(16))TextRenderer.DrawText(g,editor.Text,f,editor.Bounds,Ink,TextFormatFlags.WordBreak|
+                TextRenderer.DrawText(g,editor.Text,Face(16),editor.Bounds,Ink,TextFormatFlags.WordBreak|
                     TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix|TextFormatFlags.TextBoxControl);
             }
             return;

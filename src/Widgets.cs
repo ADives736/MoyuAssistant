@@ -8,7 +8,7 @@ class Chip : Button {
     public bool Primary;
     public Color Swatch;
     public Chip(string label,Action action){
-        Text=label;Font=Ui.Face(9.5f);Cursor=Cursors.Hand;
+        Text=label;Font=HostFonts.Face(9.5f);Cursor=Cursors.Hand;
         FlatStyle=FlatStyle.Flat;FlatAppearance.BorderSize=0;
         SetStyle(ControlStyles.UserPaint|ControlStyles.OptimizedDoubleBuffer,true);
         Click+=delegate{action();};

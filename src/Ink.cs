@@ -82,6 +82,10 @@ sealed class FloatingPage : Form {
         KeyDown+=(s,e)=>{if(e.KeyCode==Keys.Escape)Restore();};
         FormClosing+=(s,e)=>{if(e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Restore();}};
     }
+    protected override void Dispose(bool disposing){
+        if(disposing&&ContextMenuStrip!=null)ContextMenuStrip.Dispose();
+        base.Dispose(disposing);
+    }
     protected override CreateParams CreateParams {
         get{var cp=base.CreateParams;cp.ExStyle|=0x80000|0x80|(Pass?0x20:0);return cp;}
     }

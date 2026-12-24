@@ -15,6 +15,7 @@ static class MemoTests {
             TestRoundTripAndOrder(Path.Combine(testRoot,"roundtrip"));
             TestCorruptIsolation(Path.Combine(testRoot,"corrupt"));
             TestDelete(Path.Combine(testRoot,"delete"));
+            TestAtomicSave(Path.Combine(testRoot,"atomic"));
         }finally{
             if(Directory.Exists(testRoot))Directory.Delete(testRoot,true);
         }
@@ -91,9 +92,48 @@ static class MemoTests {
         notes=store.Load(out unreadable);
         Check(unreadable==0&&notes.Count==0,"delete");
     }
+
+    static void TestAtomicSave(string directory){
+        var store=EmptyStore(directory);
+        var note=new MemoNote { Id=Guid.NewGuid(), Text="原始内容" };
+        store.Save(note);
+        string path=Path.Combine(directory,note.Id.ToString("N")+".memo");
+        string unrelated=Path.Combine(directory,"unrelated.tmp");
+        File.WriteAllText(unrelated,"other writer");
+        DateTime updated=note.Updated;
+        note.Text="覆盖后的内容";
+
+        bool failed=false;
+        using(File.Open(path,FileMode.Open,FileAccess.Read,FileShare.Read)){
+            try{store.Save(note);}
+            catch(IOException){failed=true;}
+            catch(UnauthorizedAccessException){failed=true;}
+        }
+        Check(failed&&note.Updated==updated,"locked note rejected overwrite");
+        int unreadable;
+        var notes=store.Load(out unreadable);
+        Check(unreadable==0&&notes.Count==1&&notes[0].Text=="原始内容","failed overwrite kept original");
+        Check(Directory.GetFiles(directory,"*.tmp").Length==1&&File.ReadAllText(unrelated)=="other writer",
+            "failed overwrite cleaned its temporary file");
+
+        store.Save(note);
+        notes=store.Load(out unreadable);
+        Check(unreadable==0&&notes.Count==1&&notes[0].Text==note.Text,"overwrite succeeded after retry");
+        Check(Directory.GetFiles(directory,"*.tmp").Length==1&&File.ReadAllText(unrelated)=="other writer",
+            "successful overwrite kept unrelated temporary file");
+    }
 }
 
 partial class Launcher {
+    static string CreateMemoTestDirectory(){
+        string root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"fresh-data",Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        // TestMemoExit reads the note after Close(), so wait for the message loop to exit.
+        Application.ApplicationExit+=delegate{
+            if(Directory.Exists(root))Directory.Delete(root,true);
+        };
+        return root;
+    }
     void TestMemoExit(){
         OpenMemo();
         MemoStore store=memo.PrepareExit();

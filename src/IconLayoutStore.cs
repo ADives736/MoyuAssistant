@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Security;
-using System.Text;
 
 internal sealed class IconPlacement
 {
@@ -194,28 +193,9 @@ internal static class IconLayoutStore
 
     static bool WriteLines(string path, List<string> records)
     {
-        string temporary = null;
         try
         {
-            path = Path.GetFullPath(path);
-            string directory = Path.GetDirectoryName(path);
-            Directory.CreateDirectory(directory);
-
-            string candidate = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".tmp");
-            using (var stream = new FileStream(candidate, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            using (var writer = new StreamWriter(stream, new UTF8Encoding(false)))
-            {
-                temporary = candidate;
-                foreach (string record in records)
-                    writer.WriteLine(record);
-                writer.Flush();
-                stream.Flush(true);
-            }
-
-            if (File.Exists(path))
-                File.Replace(temporary, path, null);
-            else
-                File.Move(temporary, path);
+            AtomicFile.WriteLines(path, records);
             return true;
         }
         catch (IOException) { return false; }
@@ -223,16 +203,6 @@ internal static class IconLayoutStore
         catch (SecurityException) { return false; }
         catch (ArgumentException) { return false; }
         catch (NotSupportedException) { return false; }
-        finally
-        {
-            if (temporary != null)
-            {
-                try { File.Delete(temporary); }
-                catch (IOException) { }
-                catch (UnauthorizedAccessException) { }
-                catch (SecurityException) { }
-            }
-        }
     }
 
     static string[] ReadLines(string path)

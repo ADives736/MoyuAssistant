@@ -11,8 +11,10 @@ partial class Launcher {
     bool inMemo;
     void OpenMemo(){
         if(memo==null){
-            string root=testing?Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"fresh-data",Guid.NewGuid().ToString("N")):
-                Path.GetDirectoryName(wallpaperFile);
+            string root=Path.GetDirectoryName(wallpaperFile);
+#if TEST
+            if(testing)root=CreateMemoTestDirectory();
+#endif
             memo=new MemoPanel(ClientSize,Path.Combine(root,"Memos"),GoDesktop);
             memo.Hide();Controls.Add(memo);
         }
@@ -46,7 +48,7 @@ sealed partial class MemoPanel : UserControl {
     int Px(int n){return (int)Math.Round(n*scale);}
     Rectangle Box(int x,int y,int w,int h){return new Rectangle(Px(x),Px(y),Px(w),Px(h));}
     Font Face(int size,bool bold=false){
-        return new Font("Microsoft YaHei UI",size*scale,bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel);
+        return HostFonts.Face(size*scale,bold,GraphicsUnit.Pixel);
     }
     void Place(Control control,Rectangle bounds,int fontSize){
         control.Font=Face(fontSize);control.ForeColor=Ink;control.Bounds=bounds;

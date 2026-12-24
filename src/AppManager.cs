@@ -85,12 +85,12 @@ partial class Launcher {
             Text="应用管理";Icon=owner.Icon;ShowInTaskbar=false;
             StartPosition=FormStartPosition.CenterParent;
             FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=MinimizeBox=false;
-            AutoScaleMode=AutoScaleMode.None;BackColor=Color.White;Font=Ui.Face(9.5f);
+            AutoScaleMode=AutoScaleMode.None;BackColor=Color.White;Font=HostFonts.Face(9.5f);
             int width=Math.Max(360,owner.ClientSize.Width),margin=Ui.Px(16);
             int height=Math.Min(Ui.Px(552),Math.Max(Ui.Px(350),owner.ClientSize.Height-Ui.Px(54)));
             ClientSize=new Size(width,height);
             int inner=width-2*margin;
-            var title=new Label{Text="已安装的插件",ForeColor=Navy,Font=Ui.Face(13,true),
+            var title=new Label{Text="已安装的插件",ForeColor=Navy,Font=HostFonts.Face(13,true),
                 Bounds=new Rectangle(margin,margin,inner,Ui.Px(30))};
             var add=new Chip("安装应用包",Choose){Primary=true,Bounds=new Rectangle(width-margin-Ui.Px(105),Ui.Px(11),Ui.Px(105),Ui.Px(34))};
             list.Bounds=new Rectangle(margin,Ui.Px(58),inner,height-Ui.Px(176));

@@ -40,18 +40,33 @@ partial class Reader : Form {
     readonly HashSet<int> registered=new HashSet<int>();
 
     [STAThread] static void Main(string[] args){
-        SetProcessDPIAware();
-        Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
-        using(var g=Graphics.FromHwnd(IntPtr.Zero))Ui.Dpi=g.DpiX/96f;
-        bool test=args.Length>0&&args[0]=="--test";
-#if !TEST
-        test=false;
+        try{
+            SetProcessDPIAware();
+            Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
+            using(var g=Graphics.FromHwnd(IntPtr.Zero))Ui.Dpi=g.DpiX/96f;
+            bool test=args.Length>0&&args[0]=="--test";
+#if TEST
+            if(test)Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+#else
+            test=false;
 #endif
-        bool first;
-        using(var m=new System.Threading.Mutex(true,test?"Local\\MoyuReadTest":"Local\\MoyuReadApp",out first)){
-            if(!first){MessageBox.Show("摸鱼助手已在运行。双击任务栏右侧的小鱼图标即可恢复。","摸鱼助手");return;}
-            using(var app=new Launcher(test,args.Length>1?args[1]:""))Application.Run(app);
+            bool first;
+            using(var m=new System.Threading.Mutex(true,test?"Local\\MoyuReadTest":"Local\\MoyuReadApp",out first)){
+                if(!first){
+                    if(test){Environment.ExitCode=2;return;}
+                    MessageBox.Show("摸鱼助手已在运行。双击任务栏右侧的小鱼图标即可恢复。","摸鱼助手");return;
+                }
+                using(var app=new Launcher(test,args.Length>1?args[1]:""))Application.Run(app);
+            }
         }
+#if TEST
+        catch(Exception ex){
+            if(args.Length==0||args[0]!="--test")throw;
+            Environment.ExitCode=1;
+            File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"smoke.log"),"FAIL "+ex);
+        }
+#endif
+        finally{HostFonts.DisposeAll();}
     }
     public Reader(Launcher owner,NotifyIcon icon,bool test,string url){
         desktop=owner;tray=icon;
@@ -111,7 +126,7 @@ partial class Reader : Form {
         desktopButton=new Chip("‹  返回桌面",desktop.GoDesktop){Bounds=new Rectangle(Ui.Px(10),Ui.Px(12),Ui.Px(105),Ui.Px(35)),Primary=true};
         bar.Controls.Add(desktopButton);
         tips.SetToolTip(desktopButton,"返回摸鱼助手桌面，保留当前页面");
-        Add("‹",34,"后退",delegate{if(ready&&web.CanGoBack)web.GoBack();}).Font=Ui.Face(19);
+        Add("‹",34,"后退",delegate{if(ready&&web.CanGoBack)web.GoBack();}).Font=HostFonts.Face(19);
         Add("刷新",49,"重新加载网页",delegate{if(ready)web.Reload();});
         Add("微信读书",84,"打开微信读书官网",GoHome);
         Add("登录 / 书架",97,"通过官方页面扫码或打开书架",Login);
@@ -127,7 +142,7 @@ partial class Reader : Form {
         okay.Visible=cancel.Visible=false;
         bar.Resize+=delegate{LayoutButtons();};LayoutButtons();
         status.Dock=DockStyle.Fill;status.BackColor=Ui.Pale;status.ForeColor=Ui.Green;
-        status.Font=Ui.Face(9);status.TextAlign=ContentAlignment.MiddleLeft;status.AutoEllipsis=true;
+        status.Font=HostFonts.Face(9);status.TextAlign=ContentAlignment.MiddleLeft;status.AutoEllipsis=true;
         status.Padding=new Padding(Ui.Px(15),0,Ui.Px(6),0);
         Hint("正在启动微信读书…");
     }

@@ -7,7 +7,7 @@ using System.Runtime.InteropServices;
 partial class Reader {
     static string LogName=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"smoke.log");
     static void Log(string value){File.AppendAllText(LogName,value+Environment.NewLine);}
-    void Fail(Exception ex){Log("FAIL "+ex);desktop.Close();}
+    void Fail(Exception ex){Environment.ExitCode=1;Log("FAIL "+ex);desktop.Close();}
     static void Check(bool ok,string message){if(!ok)throw new Exception(message);Log("PASS "+message);}
     [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr hwnd,int index);
     bool HasDirectFlag(){
@@ -241,6 +241,7 @@ partial class Launcher {
             TestReaderClick();
             if(!inReader||Visible||reader==null)throw new Exception("Failed to launch reader");
         }catch(Exception ex){
+            Environment.ExitCode=1;
             File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"smoke.log"),"FAIL "+ex);
             Close();
         }

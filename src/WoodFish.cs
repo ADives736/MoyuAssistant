@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Windows.Forms;
 
@@ -103,7 +104,8 @@ sealed partial class WoodFish : UserControl {
             if(!File.Exists(woodFile))return;
             var lines=File.ReadAllLines(woodFile);
             long count;bool sound;
-            if(lines.Length!=2||!long.TryParse(lines[0],out count)||count<0||!bool.TryParse(lines[1],out sound)){
+            if(lines.Length!=2||!long.TryParse(lines[0],NumberStyles.Integer,CultureInfo.InvariantCulture,out count)||
+                count<0||!bool.TryParse(lines[1],out sound)){
                 woodSaveFailed=true;return;
             }
             merit=count;woodSound=sound;
@@ -112,10 +114,7 @@ sealed partial class WoodFish : UserControl {
     void SaveWood(){
         woodLastSave=woodClock.ElapsedMilliseconds;
         try{
-            Directory.CreateDirectory(Path.GetDirectoryName(woodFile));
-            string tmp=woodFile+".new";
-            File.WriteAllLines(tmp,new[]{merit.ToString(),woodSound.ToString()});
-            if(File.Exists(woodFile))File.Replace(tmp,woodFile,null);else File.Move(tmp,woodFile);
+            AtomicFile.WriteLines(woodFile,new[]{merit.ToString(CultureInfo.InvariantCulture),woodSound.ToString()});
             woodDirty=woodSaveFailed=false;
         }catch(IOException){woodSaveFailed=true;}catch(UnauthorizedAccessException){woodSaveFailed=true;}
     }

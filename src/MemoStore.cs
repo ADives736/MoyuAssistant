@@ -66,30 +66,8 @@ sealed class MemoStore
         string path = NotePath(note);
         byte[] plain = Utf8.GetBytes(note.Text ?? string.Empty);
         byte[] encrypted = ProtectedData.Protect(plain, note.Id.ToByteArray(), DataProtectionScope.CurrentUser);
-        Directory.CreateDirectory(directory);
-
-        string temporary = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".tmp");
-        try
-        {
-            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            {
-                stream.Write(encrypted, 0, encrypted.Length);
-                stream.Flush(true);
-            }
-
-            if (File.Exists(path))
-                File.Replace(temporary, path, null);
-            else
-                File.Move(temporary, path);
-
-            note.Updated = File.GetLastWriteTime(path);
-        }
-        finally
-        {
-            try { File.Delete(temporary); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
-        }
+        AtomicFile.WriteBytes(path, encrypted);
+        note.Updated = File.GetLastWriteTime(path);
     }
 
     public void Delete(MemoNote note)
