@@ -213,6 +213,7 @@ partial class Launcher {
             if(testUrl=="link"){TestLink();Close();return;}
             if(testUrl=="xiangqi"){TestXiangqi();Close();return;}
             if(testUrl=="sudoku"){TestSudoku();Close();return;}
+            if(testUrl=="reversi"){TestReversi();Close();return;}
             if(testUrl=="drag"){TestIconDrag();Close();return;}
             TestWoodFish();
             if(testUrl=="wood"){Close();return;}
@@ -237,6 +238,7 @@ partial class Launcher {
             TestLink();
             TestXiangqi();
             TestSudoku();
+            TestReversi();
             TestLandlord();
             TestReaderClick();
             if(!inReader||Visible||reader==null)throw new Exception("Failed to launch reader");
@@ -269,6 +271,7 @@ partial class WorkClock {
     public void TestSettings(){
         config=new WorkShift();
         SnapshotFile("clock-empty");Edit();
+        // Synthetic fixture: 21.75 paid days at 1,000 units/day. No user settings are read.
         money.Text="21750";end.Text=start.Text;Commit();Verify(editing&&error!=null,"empty shift");
         end.Text="18:00";restEnd.Text="11:00";Commit();Verify(editing&&error!=null,"bad break");
         restEnd.Text="13:00";days.Text="0";Commit();Verify(editing&&error!=null,"bad divisor");

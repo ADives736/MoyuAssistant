@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.CodeDom.Compiler;
 using System.ComponentModel;
 using System.Drawing;
@@ -25,6 +25,7 @@ partial class Launcher {
     LinkWindow link;
     XiangqiWindow xiangqi;
     SudokuWindow sudoku;
+    ReversiWindow reversi;
     IMiniGame CreateInstrumentedGame(string id){
         switch(id){
             case "pinball":return pinball=new PinballWindow(ReturnToFolder,true);
@@ -35,6 +36,7 @@ partial class Launcher {
             case "link":return link=new LinkWindow(ReturnToFolder,true);
             case "xiangqi":return xiangqi=new XiangqiWindow(ReturnToFolder,true);
             case "sudoku":return sudoku=new SudokuWindow(ReturnToFolder,true);
+            case "reversi":return reversi=new ReversiWindow(ReturnToFolder,true);
         }
         return null;
     }
@@ -92,7 +94,7 @@ partial class Launcher {
         var root=AppDomain.CurrentDomain.BaseDirectory;
         string log=Path.Combine(root,"plugins.log");
         File.WriteAllText(log,"");
-        Require(packageErrors.Count==0&&plugins.Count==8&&games.Count==8,"all bundled manifests discovered");
+        Require(packageErrors.Count==0&&plugins.Count==9&&games.Count==9,"all bundled manifests discovered");
         Require(plugins.TrueForAll(p=>p.Window==null),"cold startup");
         Shot(this,"plugins-home");
         var shared=HostFonts.Face(9.5f);

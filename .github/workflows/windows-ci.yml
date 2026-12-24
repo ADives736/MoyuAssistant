@@ -1,0 +1,165 @@
+name: Windows CI
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*.*.*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    outputs:
+      package: ${{ steps.package.outputs.name }}
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Build the test executable and replay Spider puzzles
+        run: .\build.ps1 -Test
+
+      - name: Build the Stopwatch plugin test fixture
+        run: .\examples\Stopwatch\build.ps1 -SdkPath (Join-Path $PWD 'build\test\Moyu.Sdk.dll')
+
+      - name: Ensure WebView2 Runtime is available
+        run: |
+          function Test-WebView2Runtime {
+            $client = 'Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+            $registryPaths = @("HKLM:\SOFTWARE\WOW6432Node\$client", "HKLM:\SOFTWARE\$client", "HKCU:\SOFTWARE\$client")
+            foreach ($path in $registryPaths) {
+              $version = Get-ItemPropertyValue -LiteralPath $path -Name pv -ErrorAction SilentlyContinue
+              if ($version -and $version -ne '0.0.0.0') { return $true }
+            }
+            return $false
+          }
+
+          if (!(Test-WebView2Runtime)) {
+            $installer = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
+            Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $installer
+            $setup = Start-Process -FilePath $installer -ArgumentList '/silent', '/install' -Wait -PassThru
+            if ($setup.ExitCode -ne 0 -or !(Test-WebView2Runtime)) {
+              throw "WebView2 Runtime installation did not complete (exit $($setup.ExitCode))"
+            }
+          }
+
+      - name: Run offline regressions
+        env:
+          WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: --disable-gpu
+        run: |
+          $testDirectory = (Resolve-Path -LiteralPath 'build\test').Path
+          $executable = Join-Path $testDirectory '摸鱼助手.exe'
+          $suites = @(
+            @{ Name = 'Offline smoke'; Arguments = '--test'; Log = 'smoke.log'; Success = '(?m)^DONE\r?$' }
+            @{ Name = 'Plugins'; Arguments = '--test plugins'; Log = 'plugins.log'; Success = '(?m)^DONE\r?$' }
+            @{ Name = 'Wild landlord'; Arguments = '--test wild'; Log = 'landlord-wild.log'; Success = '^PASS ' }
+            @{ Name = 'Memo shutdown'; Arguments = '--test memo'; Log = 'memo.log'; Success = ', shutdown\s*$' }
+          )
+
+          foreach ($suite in $suites) {
+            Write-Host "Running $($suite.Name)"
+            $logPath = Join-Path $testDirectory $suite.Log
+            $smokeLog = Join-Path $testDirectory 'smoke.log'
+            Remove-Item -LiteralPath @($logPath, $smokeLog) -Force -ErrorAction SilentlyContinue
+            $process = Start-Process -FilePath $executable -ArgumentList $suite.Arguments -WindowStyle Hidden -PassThru
+            try {
+              if (!$process.WaitForExit(180000)) {
+                Stop-Process -InputObject $process -Force -ErrorAction SilentlyContinue
+                throw "$($suite.Name) timed out"
+              }
+              if ($process.ExitCode -ne 0) {
+                throw "$($suite.Name) exited with code $($process.ExitCode)"
+              }
+              if (!(Test-Path -LiteralPath $logPath -PathType Leaf) -or
+                  (Get-Content -LiteralPath $logPath -Raw) -notmatch $suite.Success) {
+                throw "$($suite.Name) did not report completion in $($suite.Log)"
+              }
+            } finally {
+              $process.Dispose()
+              foreach ($path in (@($logPath, $smokeLog) | Select-Object -Unique)) {
+                if (Test-Path -LiteralPath $path -PathType Leaf) {
+                  Get-Content -LiteralPath $path -Tail 20
+                }
+              }
+            }
+          }
+
+      - name: Build and package the release
+        id: package
+        run: |
+          $version = '0.1.0'
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            if ($env:GITHUB_REF_NAME -cnotmatch '^v([0-9]+\.[0-9]+\.[0-9]+)$') {
+              throw "Expected a version tag such as v0.1.0, got $env:GITHUB_REF_NAME"
+            }
+            $version = $Matches[1]
+          }
+          $archive = .\tools\PackageRelease.ps1 -Version $version
+          $digest = (Get-FileHash -LiteralPath $archive.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          [System.IO.File]::WriteAllText("$($archive.FullName).sha256", "$digest  $($archive.Name)`n", [System.Text.Encoding]::ASCII)
+          "name=$($archive.BaseName)" >> $env:GITHUB_OUTPUT
+
+      - name: Upload the Windows package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: |
+            build/release/${{ steps.package.outputs.name }}.zip
+            build/release/${{ steps.package.outputs.name }}.zip.sha256
+          if-no-files-found: error
+
+  publish-release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-${{ github.ref }}
+      cancel-in-progress: false
+
+    steps:
+      - name: Download the tested package
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build-and-test.outputs.package }}
+          path: release
+
+      - name: Publish GitHub Release
+        shell: bash
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          PACKAGE_NAME: ${{ needs.build-and-test.outputs.package }}
+        run: |
+          archive="$PACKAGE_NAME.zip"
+          checksum="$archive.sha256"
+          sha256sum --check "$checksum"
+
+          if draft=$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft); then
+            if [[ "$draft" == false ]]; then
+              gh release download "$RELEASE_TAG" --pattern "$archive" --pattern "$checksum" --dir published
+              (cd published && sha256sum --check "$checksum")
+              exit 0
+            fi
+          else
+            notes=$(mktemp)
+            printf '适用于 Windows x64。解压 `%s` 后运行 `摸鱼助手.exe`。\n\n可用 `%s` 校验下载文件。\n' \
+              "$archive" "$checksum" > "$notes"
+            gh release create "$RELEASE_TAG" --draft --verify-tag --title "摸鱼助手 $RELEASE_TAG" --notes-file "$notes"
+          fi
+
+          gh release upload "$RELEASE_TAG" "$archive" "$checksum" --clobber
+          gh release edit "$RELEASE_TAG" --draft=false

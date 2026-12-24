@@ -3,10 +3,30 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
 partial class Launcher {
+    const int DragTestTimerMessage=0x0113;
+    const uint DragTestRemoveTimer=0x00980001; // PM_REMOVE | PM_QS_POSTMESSAGE
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct DragTestMessage {
+        public IntPtr Window;
+        public uint Message;
+        public UIntPtr WParam;
+        public IntPtr LParam;
+        public uint Time;
+        public Point Position;
+        public uint Private;
+    }
+
+    [DllImport("user32.dll",EntryPoint="PeekMessageW")]
+    static extern bool PeekDragTestMessage(out DragTestMessage message,IntPtr window,int first,int last,uint flags);
+    [DllImport("user32.dll",EntryPoint="DispatchMessageW")]
+    static extern IntPtr DispatchDragTestMessage(ref DragTestMessage message);
+
     Point DragTestPoint(Point logical){
         return new Point((int)Math.Round(logical.X*Width/(float)W),
             (int)Math.Round(logical.Y*Height/(float)H));
@@ -32,12 +52,19 @@ partial class Launcher {
     }
     void DragTestHold(Point logical){
         OnMouseDown(DragTestMouse(logical));
-        PumpDrag(510);
-        Require(iconDrag!=null&&Capture,"long press lifts icon and captures pointer");
+        Require(holdTimer.Enabled&&iconDrag==null&&Capture,"press starts hold timer and captures pointer");
+        PumpDrag(HoldMs+2000,()=>!holdTimer.Enabled);
+        Require(iconDrag!=null&&!holdTimer.Enabled&&Capture,"long press lifts icon and captures pointer");
     }
-    void PumpDrag(int milliseconds){
+    void PumpDrag(int milliseconds,Func<bool> finished=null){
+        // Run WinForms timer callbacks without mixing desktop input into the synthetic gesture.
         var watch=Stopwatch.StartNew();
-        while(watch.ElapsedMilliseconds<milliseconds){Application.DoEvents();Thread.Sleep(1);}
+        while(watch.ElapsedMilliseconds<milliseconds&&(finished==null||!finished())){
+            DragTestMessage message;
+            if(PeekDragTestMessage(out message,IntPtr.Zero,DragTestTimerMessage,DragTestTimerMessage,DragTestRemoveTimer))
+                DispatchDragTestMessage(ref message);
+            else Thread.Sleep(1);
+        }
     }
     void DragTestMove(Point logical){OnMouseMove(DragTestMouse(logical));}
     void DragTestRelease(Point logical){OnMouseUp(DragTestMouse(logical));}
@@ -53,7 +80,7 @@ partial class Launcher {
         DragTestMove(targetPoint);
         if(testMotion){
             Require(slideTimer.Enabled,"icons begin to slide");
-            PumpDrag(220);
+            PumpDrag(SlideMs+2000,()=>!slideTimer.Enabled);
             Require(!slideTimer.Enabled,"preview settles");
         }
         Shot(this,shot);
@@ -149,7 +176,7 @@ partial class Launcher {
             Rectangle occupiedTarget=Cell(2);
             DragTestMoveAppTo(first,new Point(occupiedTarget.Left+5,occupiedTarget.Top+occupiedTarget.Height/2),"drag-occupied-slot");
             Require(landingIcon==originalApps[0]&&moving,"drop starts snap animation");
-            PumpDrag(240);
+            PumpDrag(2000,()=>!frameTimer.Enabled);
             Require(landingIcon==null&&!moving&&!frameTimer.Enabled,"drop animation finishes");
             testMotion=false;
             DragTestAppOrder();
@@ -169,6 +196,9 @@ partial class Launcher {
             DragTestHold(DragTestCenter(source));DragTestMove(DragTestCenter(target));
             Capture=false;DragTestRelease(DragTestCenter(target));
             Require(iconDrag==null&&apps[0].Slot==0&&!slideTimer.Enabled,"lost capture cancels drag");
+            DragTestHold(DragTestCenter(source));DragTestMove(DragTestCenter(target));
+            OnDeactivate(EventArgs.Empty);DragTestRelease(DragTestCenter(target));
+            Require(iconDrag==null&&!Capture&&apps[0].Slot==0&&!slideTimer.Enabled,"deactivation cancels drag");
 
             DragTestRestoreApps(originalApps,originalChildren);
             source=Cell(apps[0].Slot);

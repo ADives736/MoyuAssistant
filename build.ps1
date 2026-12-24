@@ -65,6 +65,7 @@ function Build-Plugins([string[]]$Ids) {
       Copy-Item -LiteralPath $icon -Destination (Join-Path $destination 'icon.png') -Force
       Copy-Item -LiteralPath "plugins\$id\manifest.json" -Destination $destination -Force
       if($Pack){
+        Add-Type -AssemblyName System.IO.Compression
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         $packages=(New-Item -ItemType Directory -Force -Path 'build\packages').FullName
         $archive=Join-Path $staging "$id.moyu"
