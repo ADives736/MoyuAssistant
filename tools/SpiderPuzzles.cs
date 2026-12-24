@@ -59,7 +59,7 @@ sealed partial class Spider {
                         var p=b.Piles[i];
                         for(int j=p.Count-1;j>=b.Down[i];j--){
                             int c=p[j];
-                            if(j+1<p.Count&&!Descending(c,p[j+1]))break;
+                            if(j+1<p.Count&&!Joined(c,p[j+1]))break;
                             bool split=j>b.Down[i]&&Joined(p[j-1],c);
                             bool used=false;
                             for(int k=0;k<10;k++){
@@ -92,7 +92,8 @@ sealed partial class Spider {
         return null;
     }
     static byte[] Candidate(int suits,int seed){
-        var g=new Spider(suits);
+        // Prove each route under the stricter rules so both modes can use it.
+        var g=new Spider(suits,true);
         var random=new Random(seed);
         var deck=g.State.Stock;
         for(int i=0;i<104;i++)deck.Add(i%(suits*13));

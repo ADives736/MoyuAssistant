@@ -11,7 +11,7 @@ using A=SpiderArt;
 sealed partial class SpiderWindow : GameWindow, IMiniGame {
     const int WidthUnits=1120,HeightUnits=740,TopY=111,Gap=108,CW=94,CH=132,BottomY=563;
     const int Back=0,Undo=1,Hint=2,Rules=3,New=4,Deal=5;
-    const int RestartChoice=16;
+    const int RestartChoice=16,SimpleChoice=17,OriginalChoice=18;
     static readonly Rectangle[] buttons={
         new Rectangle(20,16,114,42),new Rectangle(407,648,92,44),new Rectangle(510,648,92,44),
         new Rectangle(613,648,92,44),new Rectangle(716,648,118,44),new Rectangle(882,620,215,100)
@@ -32,7 +32,7 @@ sealed partial class SpiderWindow : GameWindow, IMiniGame {
     enum Dialog {None,Start,Help,Win}
     Dialog dialog;
     int selected=-1,row=-1,hintTo=-1,hintIndex,hot=-1,push=-1;
-    bool dragging,held,saveError,hintDeal;
+    bool dragging,held,saveError,hintDeal,nextOriginal;
     Point mouse,origin,grab;
     string tip=DefaultTip;
     long shownTime;
@@ -57,7 +57,9 @@ sealed partial class SpiderWindow : GameWindow, IMiniGame {
             if(shownTime!=Elapsed){shownTime=Elapsed;Invalidate(new Rectangle(0,0,ClientSize.Width,ClientSize.Height/9));}
         };
         Activated+=delegate{Resume();};
-        Deactivate+=delegate{EndDeal(false);Stop();CancelDrag();Save();};
+        // Hidden test windows can lose focus to unrelated apps during playback.
+        // Their tests exercise interruption explicitly through Conceal().
+        if(!test)Deactivate+=delegate{EndDeal(false);Stop();CancelDrag();Save();};
         FormClosing+=(s,e)=>{if(e.CloseReason==CloseReason.UserClosing){e.Cancel=true;leave();}};
         Resize+=delegate{CancelDrag();ClearArt();if(WindowState==FormWindowState.Minimized){EndDeal(false);Stop();}Invalidate();};
     }
@@ -94,11 +96,12 @@ sealed partial class SpiderWindow : GameWindow, IMiniGame {
     void SetDialog(Dialog mode){
         if(hintTo>=0||hintDeal)tip=DefaultTip;
         ResetSelection();hintIndex=0;hot=-1;dialog=mode;
+        if(mode==Dialog.Start)nextOriginal=game.Original;
         if(mode==Dialog.None)Resume();else Stop();
         Invalidate();
     }
-    void Start(int suits){
-        game=new Spider(suits,random);
+    void Start(int suits,bool original=false){
+        game=new Spider(suits,random,original);
         BeginOpening();
     }
     void BeginOpening(){
@@ -115,7 +118,7 @@ sealed partial class SpiderWindow : GameWindow, IMiniGame {
     void TryMove(int to){
         int before=game.State.Done.Count;
         if(game.Move(selected,row,to))Changed(before);
-        else{tip="只能移到空列，或接在点数大一的牌下面。";Invalidate();}
+        else{tip="可移到空列，或接在点数大 1 的牌下，接牌花色不限。";Invalidate();}
     }
     string NoMoveTip(){
         return game.State.Stock.Count>0&&!game.Empty?"暂无接牌建议，可点右下角发牌。":"暂无接牌建议，可尝试撤销或重开。";
@@ -155,8 +158,11 @@ sealed partial class SpiderWindow : GameWindow, IMiniGame {
             EndDeal(true);
         }
         if(dialog!=Dialog.None){
-            if(dialog==Dialog.Start&&key>=11&&key<=13)Start(levels[key-11]);
+            if(dialog==Dialog.Start&&key>=11&&key<=13)Start(levels[key-11],nextOriginal);
             else if(dialog==Dialog.Start&&key==RestartChoice){if(game.Restart())BeginOpening();}
+            else if(dialog==Dialog.Start&&(key==SimpleChoice||key==OriginalChoice)){
+                nextOriginal=key==OriginalChoice;Invalidate();
+            }
             else if(key==10)SetDialog(game.Won?Dialog.Win:Dialog.None);
             else if(dialog==Dialog.Win&&key==14)SetDialog(Dialog.Start);
             else if(dialog==Dialog.Win&&key==15)leave();
@@ -177,11 +183,12 @@ sealed partial class SpiderWindow : GameWindow, IMiniGame {
         }
         Invalidate();
     }
-    static Rectangle Choice(int id){
-        if(id==10)return new Rectangle(468,466,184,43);
-        if(id==RestartChoice)return new Rectangle(664,466,112,43);
+    Rectangle Choice(int id){
+        if(id==10)return dialog==Dialog.Start&&game.CanRestart?new Rectangle(392,466,160,43):new Rectangle(468,466,184,43);
+        if(id==RestartChoice)return new Rectangle(568,466,160,43);
+        if(id==SimpleChoice||id==OriginalChoice)return new Rectangle(id==SimpleChoice?344:565,245,211,45);
         if(id==14||id==15)return new Rectangle(id==14?362:575,443,183,46);
-        return new Rectangle(344+(id-11)*148,318,136,112);
+        return new Rectangle(344+(id-11)*148,333,136,112);
     }
     int ButtonAt(Point p){
         if(dialog==Dialog.Win)return Choice(14).Contains(p)?14:Choice(15).Contains(p)?15:-1;
@@ -189,6 +196,8 @@ sealed partial class SpiderWindow : GameWindow, IMiniGame {
             if(Choice(10).Contains(p))return 10;
             if(dialog==Dialog.Start){
                 if(game.CanRestart&&Choice(RestartChoice).Contains(p))return RestartChoice;
+                if(Choice(SimpleChoice).Contains(p))return SimpleChoice;
+                if(Choice(OriginalChoice).Contains(p))return OriginalChoice;
                 for(int i=11;i<=13;i++)if(Choice(i).Contains(p))return i;
             }
             return -1;
@@ -233,7 +242,9 @@ sealed partial class SpiderWindow : GameWindow, IMiniGame {
         int col=Column(p),i=Pick(col,p);
         if(selected>=0&&col!=selected&&game.CanPlace(selected,row,col)){TryMove(col);return;}
         if(!game.CanPick(col,i)){
-            ResetSelection();tip=i<0?DefaultTip:"整串移动时，明牌须逐张小一点，花色不限。";return;
+            ResetSelection();
+            tip=i<0?DefaultTip:game.Original?"整串移动时，明牌须同花色且点数逐张小 1。":"整串移动时，明牌点数须逐张小 1，花色不限。";
+            return;
         }
         selected=col;row=i;hintTo=-1;tip="点击高亮目标列，或直接把选中的牌拖过去。";
         if(e.Clicks==2){

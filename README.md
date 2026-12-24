@@ -37,6 +37,8 @@
 
 打开「迷你游戏」文件夹即可游玩。象棋支持明棋和揭棋，斗地主支持经典与癞子玩法。还有黑白棋、数独、扫雷、连连看、蜘蛛纸牌、星港弹球和星潮弹珠。
 
+蜘蛛纸牌按 **F2** 即可选规则。简单版可以整串移动连续递减的混花色明牌，原版要求整串同花色。两版都要集齐同花色的 K 到 A 才会自动收牌。
+
 <div align="center">
 <img src="docs/screenshots/xiangqi-start.png" alt="单机象棋开局" width="32%">
 <img src="docs/screenshots/reversi-hint.png" alt="黑白棋合法落子与提示" width="32%">
@@ -60,7 +62,7 @@ cd MoyuAssistant
 & '.\dist\摸鱼助手.exe'
 ```
 
-运行 `.\build.ps1 -Test` 可编译测试版并回放蜘蛛纸牌的 2,304 副基础牌局。完整离线测试见 [Windows CI](.github/workflows/windows-ci.yml)。运行 `.\tools\PackageRelease.ps1` 可在独立目录构建运行版，压缩包输出到 `build\release`。
+运行 `.\build.ps1 -Test` 可编译测试版，并按两种规则分别回放蜘蛛纸牌的 2,304 副基础牌局。完整离线测试见 [Windows CI](.github/workflows/windows-ci.yml)。运行 `.\tools\PackageRelease.ps1` 可在独立目录构建运行版，压缩包输出到 `build\release`。
 
 欢迎[反馈问题](https://github.com/ADives736/MoyuAssistant/issues)或提交改进。开发和测试流程见[贡献指南](CONTRIBUTING.md)。
 

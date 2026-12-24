@@ -52,9 +52,11 @@ sealed partial class SpiderWindow {
         A.Label(g,"蜘蛛纸牌",267,36,24,A.Cream,true);
         A.Box(g,new Rectangle(337,22,80,29),14,A.C(0x246151),Color.Transparent);
         A.Label(g,messages[Array.IndexOf(levels,game.Suits)],377,36,14,A.Mint,true);
+        A.Box(g,new Rectangle(426,22,80,29),14,A.C(0x246151),Color.Transparent);
+        A.Label(g,game.Original?"原版":"简单版",466,36,14,A.Mint,true);
         if(game.Verified){
-            A.Box(g,new Rectangle(426,22,110,29),14,A.C(0x246151),Color.Transparent);
-            A.Label(g,"初始牌局有解",481,36,14,A.Gold,true);
+            A.Box(g,new Rectangle(515,22,110,29),14,A.C(0x246151),Color.Transparent);
+            A.Label(g,"初始牌局有解",570,36,14,A.Gold,true);
         }
         long seconds=Elapsed;
         string time=String.Format("{0:00}:{1:00}",seconds/60,seconds%60);
@@ -99,11 +101,15 @@ sealed partial class SpiderWindow {
     }
     void DrawDialog(Graphics g){
         using(var b=new SolidBrush(A.C(0x001d19,144)))g.FillRectangle(b,0,0,WidthUnits,HeightUnits);
-        A.Box(g,new Rectangle(287,195,546,348),23,A.C(0xfffcf3),A.C(0xfce7ac),2);
-        A.Label(g,dialog==Dialog.Start?"选择新牌局":dialog==Dialog.Win?"八组集齐，恭喜通关！":"蜘蛛纸牌玩法",560,245,25,A.Deep,true);
+        bool start=dialog==Dialog.Start;
+        A.Box(g,start?new Rectangle(287,165,546,389):new Rectangle(287,195,546,348),23,A.C(0xfffcf3),A.C(0xfce7ac),2);
+        A.Label(g,start?"选择新牌局":dialog==Dialog.Win?"八组集齐，恭喜通关！":"蜘蛛纸牌玩法",560,start?199:245,25,A.Deep,true);
         if(dialog==Dialog.Start){
-            A.Label(g,"新牌局均已验证可通关。",560,277,15,A.C(0x44675e));
-            A.Label(g,game.CanRestart?"另开一局或重玩本局会清空当前进度。":"选择花色后将替换当前牌局。",560,298,14,A.C(0x44675e));
+            A.Label(g,"先选规则，再点花色开局。新牌局均已验证可通关。",560,227,15,A.C(0x44675e));
+            ModeButton(g,SimpleChoice,"简单版",!nextOriginal);
+            ModeButton(g,OriginalChoice,"原版",nextOriginal);
+            string rule=nextOriginal?"同花色且点数逐张小 1 的明牌可整串移动。":"点数逐张小 1 的明牌可整串移动，花色不限。";
+            A.Label(g,rule,560,312,15,A.Deep);
             for(int i=0;i<3;i++){
                 int count=levels[i];var r=Choice(i+11);
                 A.Box(g,r,13,hot==i+11?A.C(0xcdefdd):A.C(0xe7f3ec),A.C(0xb0d4c0));
@@ -111,9 +117,10 @@ sealed partial class SpiderWindow {
                 A.Label(g,messages[i],r.X+68,r.Y+68,17,A.Deep,true);
                 A.Label(g,new[]{"入门","进阶","挑战"}[i],r.X+68,r.Y+92,13,A.C(0x477369));
             }
+            A.Label(g,game.CanRestart?"另开一局或重玩本局会清空当前进度。":"选择花色后将替换当前牌局。",560,530,14,A.C(0x44675e));
         }else if(dialog==Dialog.Help){
-            string[] lines={"将牌接在大一点的牌下，不限花色。空列可放任意牌。",
-                "明牌逐张小一点就能整串移动，可以混合花色。",
+            string[] lines={"将牌接在点数大 1 的牌下，不限花色。空列可接牌。",
+                game.Original?"原版整串移动要求明牌同花色，点数逐张小 1。":"简单版明牌点数逐张小 1 即可整串移动，花色不限。",
                 "只有同花色的 K 到 A 才会自动收起，收齐 8 组获胜。",
                 "发牌时每列各加一张。请先填满所有空列。",
                 "Ctrl + Z 撤销     H 提示     空格发牌     F2 新一局"};
@@ -129,6 +136,16 @@ sealed partial class SpiderWindow {
             DialogButton(g,10,dialog==Dialog.Help?"知道了":"取消");
             if(dialog==Dialog.Start&&game.CanRestart)DialogButton(g,RestartChoice,"重玩本局",true);
         }
+    }
+    void ModeButton(Graphics g,int id,string label,bool active){
+        var r=Choice(id);
+        var fill=active?A.Deep:hot==id?A.C(0xcdefdd):A.C(0xe7f3ec);
+        var color=active?A.Cream:A.Deep;
+        A.Box(g,r,12,fill,active?A.Deep:A.C(0xb0d4c0));
+        int center=r.Y+r.Height/2;
+        A.Box(g,new Rectangle(r.X+18,center-6,12,12),6,Color.Transparent,active?A.Gold:A.C(0x628e7e));
+        if(active)A.Box(g,new Rectangle(r.X+21,center-3,6,6),3,A.Gold,Color.Transparent);
+        A.Label(g,label,r.X+r.Width/2,center,16,color,true);
     }
     void DialogButton(Graphics g,int id,string text,bool secondary=false){
         var r=Choice(id);

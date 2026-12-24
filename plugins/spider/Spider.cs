@@ -23,6 +23,7 @@ sealed partial class Spider {
     public Board State=new Board();
     readonly List<Board> history=new List<Board>();
     public int Suits {get;private set;}
+    public bool Original {get;private set;}
     public long Seconds;
     public bool Won {get{return State.Done.Count==8;}}
     public int Score {get{return 500-State.Moves+100*State.Done.Count;}}
@@ -30,12 +31,12 @@ sealed partial class Spider {
     public bool Empty {get{return Array.Exists(State.Piles,c=>c.Count==0);}}
     public static int Suit(int c){return c/13;}
     public static int Rank(int c){return c%13+1;}
-    // A descending run can move across suits. Only a suited run can be collected.
+    // Both modes allow off-suit placement. Only a suited run can be collected.
     static bool Descending(int top,int below){return Rank(top)==Rank(below)+1;}
     public static bool Joined(int top,int below){return Suit(top)==Suit(below)&&Descending(top,below);}
-    Spider(int suits){
+    Spider(int suits,bool original=false){
         if(suits!=1&&suits!=2&&suits!=4)throw new ArgumentOutOfRangeException("suits");
-        Suits=suits;
+        Suits=suits;Original=original;
     }
     void Draw(int col){
         var deck=State.Stock;int end=deck.Count-1;
@@ -45,7 +46,10 @@ sealed partial class Spider {
         if(col<0||col>=10||row<State.Down[col])return false;
         var p=State.Piles[col];
         if(row>=p.Count)return false;
-        for(int j=row+1;j<p.Count;j++)if(!Descending(p[j-1],p[j]))return false;
+        for(int j=row+1;j<p.Count;j++){
+            if(!Descending(p[j-1],p[j]))return false;
+            if(Original&&Suit(p[j-1])!=Suit(p[j]))return false;
+        }
         return true;
     }
     public bool CanPlace(int from,int row,int to){
@@ -137,7 +141,7 @@ sealed partial class Spider {
         Directory.CreateDirectory(Path.GetDirectoryName(path));
         string tmp=path+".new";
         using(var w=new BinaryWriter(File.Create(tmp))){
-            w.Write(0x53504432);w.Write((byte)Suits);w.Write(Seconds);w.Write(history.Count);
+            w.Write(0x53504433);w.Write((byte)Suits);w.Write(Original);w.Write(Seconds);w.Write(history.Count);
             foreach(var b in history)WriteBoard(w,b);WriteBoard(w,State);
             w.Write(CanRestart);
             if(CanRestart){WriteBoard(w,opening);WriteRoute(w,solution);}
@@ -147,15 +151,18 @@ sealed partial class Spider {
     public static Spider Load(string path){
         using(var r=new BinaryReader(File.OpenRead(path))){
             int format=r.ReadInt32();
-            if(format!=0x53504431&&format!=0x53504432)throw new InvalidDataException();
+            if(format!=0x53504431&&format!=0x53504432&&format!=0x53504433)throw new InvalidDataException();
             int suits=r.ReadByte();
             if(suits!=1&&suits!=2&&suits!=4)throw new InvalidDataException();
-            var result=new Spider(suits);result.Seconds=r.ReadInt64();
+            // Earlier versions allowed mixed-suit moves and had no mode field.
+            int mode=format==0x53504433?r.ReadByte():0;
+            if(mode>1)throw new InvalidDataException();
+            var result=new Spider(suits,mode==1);result.Seconds=r.ReadInt64();
             int n=r.ReadInt32();
             if(n<0||n>300||result.Seconds<0||result.Seconds>315360000)throw new InvalidDataException();
             for(int i=0;i<n;i++)result.history.Add(result.ReadBoard(r));
             result.State=result.ReadBoard(r);
-            if(format==0x53504432){
+            if(format!=0x53504431){
                 if(r.ReadBoolean())result.SetOpening(result.ReadBoard(r),ReadRoute(r));
             }else{
                 // A legacy save may have discarded the opening after 300 moves.

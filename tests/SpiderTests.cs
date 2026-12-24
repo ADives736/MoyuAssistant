@@ -14,7 +14,7 @@ partial class Launcher {
         RunFolder(GameKey);Require(pinball.Visible&&!spider.Visible,"switch to pinball");ReturnToFolder();
         RunFolder(GameKey+1);Require(spider.HasMoves&&spider.Visible,"preserve spider");
         ReturnToFolder();RunFolder(FolderBack);
-        File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"spider.log"),"PASS mixed-suit drag, click, double-click, undo and reload, same-suit collection, opening and stock animation, skip, hide, duplicate input, mid-deal save and undo, 104 cards, three difficulties, five deals, empty column, verified hints, deal hint, same-deal restart, auto-turn, win, persistence and window switching");
+        File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"spider.log"),"PASS mixed-suit drag, click, double-click, undo and reload, same-suit collection, opening and stock animation, skip, hide, duplicate input, mid-deal save and undo, 104 cards, three difficulties, five deals, empty column, verified hints, deal hint, same-deal restart, auto-turn, win, persistence, rule selection and cancellation, original rules and restart, and window switching");
     }
 }
 partial class SpiderWindow {
@@ -51,7 +51,8 @@ partial class SpiderWindow {
         }
         File.AppendAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"spider-timing.log"),
             action+": "+time.ElapsedMilliseconds+" ms, "+renderedFrames+" frames"+Environment.NewLine);
-        Test(!Dealing&&renderedFrames>=6&&!dealTimer.Enabled,"WinForms realtime animation");
+        Test(!Dealing&&renderedFrames>=6&&!dealTimer.Enabled,
+            "WinForms realtime animation: "+action+", "+time.ElapsedMilliseconds+" ms, "+renderedFrames+" frames");
     }
     public void TestRules(){
         Test(Dealing&&opening&&DealCount==54,"opening state");
@@ -123,18 +124,25 @@ partial class SpiderWindow {
         Test(check.Move(0,1,3)&&check.State.Down[0]==0,"auto reveal");
         Test(check.Undo()&&check.State.Down[0]==1,"undo reveal");
         Test(check.Move(0,1,3)&&check.Move(3,0,5),"same suit run");
+        TestRuleModes();
     }
-    void TestMixedRun(){
-        var live=game;
-        game=new Spider(4,random){State=new Spider.Board()};
-        var board=game.State;
+    static Spider.Board MixedRunBoard(){
+        var board=new Spider.Board();
         // Keep all 104 cards so the regular save validator also tests this move.
         var rest=new System.Collections.Generic.List<int>();
         for(int i=0;i<104;i++)rest.Add(i%52);
         foreach(int c in new[]{8,20,32}){board.Piles[0].Add(c);rest.Remove(c);}
         board.Piles[1].Add(48);rest.Remove(48);
+        rest.Remove(46);
         board.Stock.AddRange(rest.GetRange(0,50));
         for(int i=50;i<rest.Count;i++)board.Piles[2+i%8].Add(rest[i]);
+        board.Piles[2].Add(46);
+        return board;
+    }
+    void TestMixedRun(){
+        var live=game;
+        var board=MixedRunBoard();
+        game=new Spider(4,random){State=board};
         ResetSelection();
         var source=MouseAt(X(0)+22,TopY+10);
         var dest=MouseAt(X(1)+28,TopY+37);
@@ -153,6 +161,52 @@ partial class SpiderWindow {
         OnMouseDown(twice);OnMouseUp(twice);
         Test(game.State.Moves==1&&game.State.Piles[0].Count==0,"double-click mixed run");
         game=live;ResetSelection();Save();
+    }
+    void TapChoice(int id){
+        var button=Choice(id);
+        Tap(button.X+button.Width/2,button.Y+button.Height/2);
+    }
+    void TestRuleModes(){
+        var live=game;
+        var position=game.State;
+        Tap(755,666);
+        Test(dialog==Dialog.Start&&!nextOriginal,"simple mode initially selected");
+        TapChoice(OriginalChoice);
+        Test(nextOriginal&&game==live&&game.State==position,"original mode preview leaves current game intact");
+        Snapshot("spider-levels-original");
+        TapChoice(10);
+        Test(dialog==Dialog.None&&!game.Original&&game.State==position,"cancel preserves simple game");
+        Tap(755,666);
+        Test(!nextOriginal,"cancel clears rule preview");
+        TapChoice(OriginalChoice);TapChoice(13);AdvanceDeal(Duration);
+        Test(game.Original&&game.Suits==4&&game.Verified&&Spider.Load(path).Original,"original four-suit game saved");
+        var first=game.SolutionHint();
+        Act(Hint);
+        Test(first!=null&&tip.StartsWith("已验证路线"),"original verified hint");
+        Snapshot("spider-original");
+        Act(Rules);Snapshot("spider-original-rules");TapChoice(10);
+        Act(Deal);AdvanceDeal(Duration);
+        Test(game.State.Moves==1,"original game has progress to preserve");
+        Tap(755,666);
+        Test(nextOriginal,"original mode initially selected on original game");
+        TapChoice(SimpleChoice);TapChoice(RestartChoice);AdvanceDeal(Duration);
+        var saved=Spider.Load(path);
+        var again=saved.SolutionHint();
+        Test(game.Original&&!game.CanUndo&&saved.Original&&saved.State.Moves==0&&again!=null&&
+            again.From==first.From&&again.Row==first.Row&&again.To==first.To,"restart keeps original rules and solution");
+
+        var original=game;
+        game.State=MixedRunBoard();
+        Tap(X(0)+22,TopY+10);
+        Test(selected<0&&tip.Contains("同花色"),"original mixed run is rejected with rule explanation");
+        Snapshot("spider-original-invalid-run");
+        int targetCount=game.State.Piles[2].Count;
+        Tap(X(0)+22,Y(0,2)+10);Tap(X(2)+22,Y(2,targetCount-1)+10);
+        Test(game.State.Piles[0].Count==2&&game.State.Piles[2].Count==targetCount+1&&game.State.Piles[2][targetCount]==32,
+            "original can place a single card across suits");
+        Tap(755,666);TapChoice(SimpleChoice);TapChoice(12);AdvanceDeal(Duration);
+        Test(game!=original&&!game.Original&&game.Suits==2&&game.Verified&&!Spider.Load(path).Original,"switch back to simple rules");
+        game=live;ResetSelection();tip=DefaultTip;Save();
     }
     void TestVerifiedRoute(){
         Act(Undo);

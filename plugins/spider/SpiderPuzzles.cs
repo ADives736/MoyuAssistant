@@ -24,7 +24,7 @@ sealed partial class Spider {
         opening=start;
         if(path.Count==0)return; // Restartable legacy deal, no proof.
         // Replay with the same move, reveal, collection and stock rules as the UI.
-        var replay=new Spider(Suits){State=start.Copy()};
+        var replay=new Spider(Suits,Original){State=start.Copy()};
         foreach(var m in path){
             if(replay.Won||!(m.From<0?replay.Deal():replay.Move(m.From,m.Row,m.To)))
                 throw new InvalidDataException("蜘蛛纸牌解法包含无效操作。");
@@ -105,8 +105,8 @@ sealed partial class Spider {
             int j=random.Next(first,i+1),v=values[i];values[i]=values[j];values[j]=v;
         }
     }
-    public Spider(int suits,Random random):this(suits,random,random.Next(Bank.Count)){}
-    Spider(int suits,Random random,int index):this(suits){
+    public Spider(int suits,Random random,bool original=false):this(suits,random,random.Next(Bank.Count),original){}
+    Spider(int suits,Random random,int index,bool original=false):this(suits,original){
         // Permute columns of equal height, including their future stock cards.
         int[] cols={0,1,2,3,4,5,6,7,8,9},colors={0,1,2,3};
         Shuffle(cols,0,4,random);Shuffle(cols,4,10,random);Shuffle(colors,0,suits,random);
