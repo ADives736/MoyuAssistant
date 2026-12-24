@@ -3,30 +3,26 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
-using System.Runtime.InteropServices;
+using System.Reflection;
 using System.Threading;
 using System.Windows.Forms;
 
 partial class Launcher {
-    const int DragTestTimerMessage=0x0113;
-    const uint DragTestRemoveTimer=0x00980001; // PM_REMOVE | PM_QS_POSTMESSAGE
-
-    [StructLayout(LayoutKind.Sequential)]
-    struct DragTestMessage {
-        public IntPtr Window;
-        public uint Message;
-        public UIntPtr WParam;
-        public IntPtr LParam;
-        public uint Time;
-        public Point Position;
-        public uint Private;
+    // A hosted runner need not have an interactive message pump. Dispatch the
+    // actual WinForms Tick handlers synchronously during synthetic gestures.
+    static readonly MethodInfo RaiseDragTick=typeof(System.Windows.Forms.Timer)
+        .GetMethod("OnTick",BindingFlags.NonPublic|BindingFlags.Instance);
+    static void TickDragTimer(System.Windows.Forms.Timer timer){
+        Require(timer.Enabled,"expected an active gesture timer");
+        RaiseDragTick.Invoke(timer,new object[]{EventArgs.Empty});
     }
-
-    [DllImport("user32.dll",EntryPoint="PeekMessageW")]
-    static extern bool PeekDragTestMessage(out DragTestMessage message,IntPtr window,int first,int last,uint flags);
-    [DllImport("user32.dll",EntryPoint="DispatchMessageW")]
-    static extern IntPtr DispatchDragTestMessage(ref DragTestMessage message);
-
+    static void FinishDragAnimation(System.Windows.Forms.Timer timer){
+        var watch=Stopwatch.StartNew();
+        while(timer.Enabled&&watch.ElapsedMilliseconds<2000){
+            Thread.Sleep(timer.Interval);
+            TickDragTimer(timer);
+        }
+    }
     Point DragTestPoint(Point logical){
         return new Point((int)Math.Round(logical.X*Width/(float)W),
             (int)Math.Round(logical.Y*Height/(float)H));
@@ -53,18 +49,10 @@ partial class Launcher {
     void DragTestHold(Point logical){
         OnMouseDown(DragTestMouse(logical));
         Require(holdTimer.Enabled&&iconDrag==null&&Capture,"press starts hold timer and captures pointer");
-        PumpDrag(HoldMs+2000,()=>!holdTimer.Enabled);
+        Require(holdTimer.Interval==HoldMs,"hold timer uses long-press delay");
+        Thread.Sleep(holdTimer.Interval);
+        TickDragTimer(holdTimer);
         Require(iconDrag!=null&&!holdTimer.Enabled&&Capture,"long press lifts icon and captures pointer");
-    }
-    void PumpDrag(int milliseconds,Func<bool> finished=null){
-        // Run WinForms timer callbacks without mixing desktop input into the synthetic gesture.
-        var watch=Stopwatch.StartNew();
-        while(watch.ElapsedMilliseconds<milliseconds&&(finished==null||!finished())){
-            DragTestMessage message;
-            if(PeekDragTestMessage(out message,IntPtr.Zero,DragTestTimerMessage,DragTestTimerMessage,DragTestRemoveTimer))
-                DispatchDragTestMessage(ref message);
-            else Thread.Sleep(1);
-        }
     }
     void DragTestMove(Point logical){OnMouseMove(DragTestMouse(logical));}
     void DragTestRelease(Point logical){OnMouseUp(DragTestMouse(logical));}
@@ -80,7 +68,7 @@ partial class Launcher {
         DragTestMove(targetPoint);
         if(testMotion){
             Require(slideTimer.Enabled,"icons begin to slide");
-            PumpDrag(SlideMs+2000,()=>!slideTimer.Enabled);
+            FinishDragAnimation(slideTimer);
             Require(!slideTimer.Enabled,"preview settles");
         }
         Shot(this,shot);
@@ -176,7 +164,7 @@ partial class Launcher {
             Rectangle occupiedTarget=Cell(2);
             DragTestMoveAppTo(first,new Point(occupiedTarget.Left+5,occupiedTarget.Top+occupiedTarget.Height/2),"drag-occupied-slot");
             Require(landingIcon==originalApps[0]&&moving,"drop starts snap animation");
-            PumpDrag(2000,()=>!frameTimer.Enabled);
+            FinishDragAnimation(frameTimer);
             Require(landingIcon==null&&!moving&&!frameTimer.Enabled,"drop animation finishes");
             testMotion=false;
             DragTestAppOrder();
@@ -212,7 +200,7 @@ partial class Launcher {
             DragTestHold(DragTestCenter(source));DragTestMove(DragTestCenter(target));
             Shot(this,"drag-hide");ToggleDesktop();
             Require(!Visible,"hide interrupts active icon drag");
-            PumpDrag(510);
+            Require(!holdTimer.Enabled&&!slideTimer.Enabled&&!Capture&&iconDrag==null,"hide releases the drag");
             ToggleDesktop();DragTestRelease(DragTestCenter(target));
             Require(Visible&&apps[0].Name==originalApps[0].Name&&apps[0].Slot==0,
                 "show after hide leaves app layout unchanged");

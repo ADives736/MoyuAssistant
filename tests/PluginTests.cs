@@ -146,7 +146,9 @@ partial class Launcher {
             Require(inGame&&activeGame.Visible,"example opens");
             var stopwatch=(Form)activeGame;
             var start=(Button)FindCaption(stopwatch,"开始");
-            start.PerformClick();PumpDrag(125);
+            start.PerformClick();
+            System.Threading.Thread.Sleep(125);
+            Application.DoEvents();
             ((Button)FindCaption(stopwatch,"计次")).PerformClick();start.PerformClick();
             Require(start.Text=="继续"&&!FindCaption(stopwatch,"计次").Enabled,"stopwatch starts and pauses");
             PluginShot(stopwatch,"plugins-stopwatch");
