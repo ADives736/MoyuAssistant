@@ -1,0 +1,9 @@
+/build/
+/dist/
+/examples/*/*.moyu
+/*.lnk
+/.vs/
+*.user
+*.suo
+Thumbs.db
+Desktop.ini
